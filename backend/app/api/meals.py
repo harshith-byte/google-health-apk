@@ -39,8 +39,9 @@ from app.services.photos import (
     MAX_PHOTO_BYTES,
     InvalidPhotoError,
     PhotoStorageError,
-    photo_exists,
-    save_photo,
+    keep_photo,
+    photo_available,
+    save_draft_photo,
     validate_photo,
 )
 from app.services.recognition import MAX_TEXT_LENGTH, ImageInput
@@ -116,7 +117,7 @@ def recognise_meal(
     photo_id: str | None = None
     if image is not None:
         try:
-            photo_id = save_photo(settings.photo_dir, image.data, image.media_type)
+            photo_id = save_draft_photo(settings.photo_dir, image.data, image.media_type)
         except PhotoStorageError as exc:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
@@ -134,7 +135,7 @@ def create_meal(
     settings: Settings = Depends(get_settings),
 ) -> MealOut:
     """Save a confirmed meal. Calories and macros are computed from the food database."""
-    if payload.photo_id is not None and not photo_exists(settings.photo_dir, payload.photo_id):
+    if payload.photo_id is not None and not photo_available(settings.photo_dir, payload.photo_id):
         raise HTTPException(status_code=422, detail="Unknown photo_id")
     try:
         meal = meal_service.create_meal(
@@ -155,6 +156,16 @@ def create_meal(
         )
     except UnknownFoodError as exc:
         raise _unknown_food_error(exc) from exc
+    if payload.photo_id is not None:
+        # Only now that the meal is valid does its photo stop being a draft. If
+        # the move fails, the error rolls the meal back, so no meal is saved
+        # pointing at a photo that clean-up would later delete.
+        try:
+            keep_photo(settings.photo_dir, payload.photo_id)
+        except PhotoStorageError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+            ) from exc
     return MealOut.from_meal(meal)
 
 

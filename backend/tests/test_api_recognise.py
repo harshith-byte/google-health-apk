@@ -1,7 +1,9 @@
 """POST /meals/recognize, with the Claude API and USDA faked."""
 
 import json
+import os
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
@@ -183,7 +185,9 @@ def test_photo_recognition_sends_the_image_and_stores_the_photo(
     assert response.status_code == 200
     photo_id = response.json()["photo_id"]
     assert photo_id.endswith(".jpg")
-    assert (photo_dir / photo_id).read_bytes() == JPEG_BYTES
+    # A draft until its meal is saved.
+    assert (photo_dir / "drafts" / photo_id).read_bytes() == JPEG_BYTES
+    assert not (photo_dir / photo_id).exists()
 
     image, instruction = claude.bodies()[0]["messages"][0]["content"]
     assert image["type"] == "image"
@@ -259,6 +263,9 @@ def test_a_recognised_photo_can_be_attached_to_the_saved_meal(
     assert body["items"][0]["grams"] == 120
     assert body["items"][0]["ai_estimated_grams"] == 100
     assert body["items"][0]["kcal"] == pytest.approx(186.0)  # 120 g at 155 kcal per 100 g
+    # Saving the meal turns the draft photo into a kept one.
+    assert (photo_dir / draft["photo_id"]).read_bytes() == JPEG_BYTES
+    assert not (photo_dir / "drafts" / draft["photo_id"]).exists()
 
 
 # --- nutrition never comes from the model ----------------------------------------
@@ -649,6 +656,99 @@ def test_meal_with_a_malformed_photo_id_is_rejected(
     )
     assert response.status_code == 422
     assert count(session, Meal) == 0
+
+
+def photo_meal(photo_id: str, food_item_id: int) -> dict:
+    return {
+        "eaten_at": "2026-11-16T08:30:00+01:00",
+        "meal_type": "lunch",
+        "input_method": "photo",
+        "photo_id": photo_id,
+        "items": [{"food_item_id": food_item_id, "grams": 100}],
+    }
+
+
+@pytest.fixture
+def egg(session: Session) -> FoodItem:
+    food = FoodItem(
+        source="usda",
+        source_ref="171265",
+        name="Egg, boiled",
+        kcal_100g=155,
+        protein_100g=12.6,
+        carbs_100g=1.1,
+        fat_100g=10.6,
+    )
+    session.add(food)
+    session.flush()
+    return food
+
+
+def test_a_rejected_meal_leaves_its_photo_as_a_draft(
+    client: TestClient, auth_headers: dict[str, str], session: Session, photo_dir: Path
+) -> None:
+    photo_id = photos.save_draft_photo(photo_dir, JPEG_BYTES, "image/jpeg")
+
+    response = client.post("/meals", json=photo_meal(photo_id, 987654), headers=auth_headers)
+
+    assert response.status_code == 422
+    assert count(session, Meal) == 0
+    assert (photo_dir / "drafts" / photo_id).is_file()
+    assert not (photo_dir / photo_id).exists()
+
+
+def test_a_meal_is_not_saved_when_its_photo_cannot_be_kept(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    session: Session,
+    photo_dir: Path,
+    egg: FoodItem,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    photo_id = photos.save_draft_photo(photo_dir, JPEG_BYTES, "image/jpeg")
+
+    def cannot_move(src: object, dst: object) -> None:
+        raise OSError("Read-only file system")
+
+    monkeypatch.setattr(os, "replace", cannot_move)
+
+    response = client.post("/meals", json=photo_meal(photo_id, egg.id), headers=auth_headers)
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "The photo could not be stored"
+    assert (photo_dir / "drafts" / photo_id).is_file()
+
+
+def test_a_second_meal_can_reuse_a_photo_that_was_already_kept(
+    client: TestClient, auth_headers: dict[str, str], photo_dir: Path, egg: FoodItem
+) -> None:
+    photo_id = photos.save_draft_photo(photo_dir, JPEG_BYTES, "image/jpeg")
+
+    first = client.post("/meals", json=photo_meal(photo_id, egg.id), headers=auth_headers)
+    second = client.post("/meals", json=photo_meal(photo_id, egg.id), headers=auth_headers)
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["photo_id"] == photo_id
+    assert (photo_dir / photo_id).is_file()
+
+
+def test_abandoned_drafts_are_deleted_when_the_server_starts(session: Session) -> None:
+    startup_photo_dir = get_settings().photo_dir
+    abandoned = photos.save_draft_photo(startup_photo_dir, JPEG_BYTES, "image/jpeg")
+    fresh = photos.save_draft_photo(startup_photo_dir, JPEG_BYTES, "image/jpeg")
+    kept = photos.save_draft_photo(startup_photo_dir, JPEG_BYTES, "image/jpeg")
+    photos.keep_photo(startup_photo_dir, kept)
+    two_days_ago = time.time() - 48 * 3600
+    for path in (startup_photo_dir / "drafts" / abandoned, startup_photo_dir / kept):
+        os.utime(path, (two_days_ago, two_days_ago))
+
+    with TestClient(app):  # entering the context runs the startup code
+        pass
+
+    assert not (startup_photo_dir / "drafts" / abandoned).exists()
+    assert (startup_photo_dir / "drafts" / fresh).is_file()
+    assert (startup_photo_dir / kept).is_file()
 
 
 def test_meal_with_a_photo_id_that_names_no_stored_photo_is_rejected(

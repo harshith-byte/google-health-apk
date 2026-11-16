@@ -22,8 +22,8 @@ this file and the spec disagree, stop and ask.
   URL, headers and error handling were checked against the live API with a
   dummy key (it answered 401); the request body and the quality of the answers
   were not.
-- Known gap: a photo that was recognised but never saved as a meal stays on
-  disk. Add a cleanup job in M3 with the other scheduled jobs.
+- Photo clean-up runs only when the API starts. In M3, also run
+  `delete_old_drafts` on the scheduler.
 - Not yet verified against the live services: the Open Food Facts and USDA
   clients are tested with canned responses only. On first real use, save a
   response as a fixture and confirm the field mapping, USDA first.
@@ -137,6 +137,14 @@ at most 150 words plus 1 or 2 suggestions, each citing its numbers.
 - Use only numbers returned by tools or insights.
 - Describe a correlation as a pattern in the data, not a cause.
 - Say so when there is too little data to conclude anything.
+
+## Photos
+
+A recognised photo is stored as a draft in `<PHOTO_DIR>/drafts/`. Saving its
+meal moves it to `<PHOTO_DIR>/`. Drafts older than 24 hours are deleted. Clean-up
+must only ever delete inside `drafts/`, so it can never remove a saved meal's
+photo, whatever state the database is in. Clients refer to photos only by
+server-generated ids; never build a file path from client input.
 
 ## Security and privacy
 

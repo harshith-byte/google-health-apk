@@ -1,5 +1,8 @@
 """Photo validation and storage, and the cost log."""
 
+import os
+import time
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -11,7 +14,10 @@ from app.services import llm_log, photos
 from app.services.photos import InvalidPhotoError, PhotoStorageError
 from tests.fakes import JPEG_BYTES, PNG_BYTES, WEBP_BYTES
 
-# --- photos ----------------------------------------------------------------------
+SOME_ID = "0123456789abcdef0123456789abcdef.jpg"
+HOUR = 3600
+
+# --- validation ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -47,50 +53,209 @@ def test_validate_photo_size_limit_boundary() -> None:
         photos.validate_photo(at_limit + b"\x00")
 
 
-def test_save_photo_writes_the_file_and_creates_the_folder(tmp_path: Path) -> None:
+# --- drafts ----------------------------------------------------------------------
+
+
+def test_a_new_photo_is_stored_as_a_draft(tmp_path: Path) -> None:
     photo_dir = tmp_path / "nested" / "photos"
 
-    photo_id = photos.save_photo(photo_dir, PNG_BYTES, "image/png")
+    photo_id = photos.save_draft_photo(photo_dir, PNG_BYTES, "image/png")
 
     assert photo_id.endswith(".png")
-    assert (photo_dir / photo_id).read_bytes() == PNG_BYTES
-    assert photos.photo_exists(photo_dir, photo_id)
+    assert (photo_dir / "drafts" / photo_id).read_bytes() == PNG_BYTES
+    assert not (photo_dir / photo_id).exists()
+    assert photos.photo_available(photo_dir, photo_id)
 
 
-def test_save_photo_gives_every_photo_a_new_id(tmp_path: Path) -> None:
-    first = photos.save_photo(tmp_path, JPEG_BYTES, "image/jpeg")
-    second = photos.save_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+def test_every_photo_gets_a_new_id(tmp_path: Path) -> None:
+    first = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    second = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
     assert first != second
 
 
-def test_save_photo_reports_a_disk_failure(tmp_path: Path) -> None:
+def test_storing_a_photo_reports_a_disk_failure(tmp_path: Path) -> None:
     blocker = tmp_path / "not-a-folder"
     blocker.write_text("a file where the photo folder should be")
     with pytest.raises(PhotoStorageError):
-        photos.save_photo(blocker, JPEG_BYTES, "image/jpeg")
+        photos.save_draft_photo(blocker, JPEG_BYTES, "image/jpeg")
 
 
-@pytest.mark.parametrize(
-    "photo_id",
-    [
-        "../../etc/passwd",
-        "..\\secrets.jpg",
-        "/etc/passwd",
-        "secret.txt",
-        "ABCDEF0123456789abcdef0123456789.jpg",  # uppercase is never generated
-        "0123456789abcdef0123456789abcdef.gif",
-        "0123456789abcdef0123456789abcdef.jpg/../x",
-        "0123456789abcdef0123456789abcdef.jpg\n",
-        "",
-    ],
-)
-def test_photo_exists_refuses_ids_it_did_not_generate(tmp_path: Path, photo_id: str) -> None:
+# --- keeping a photo ---------------------------------------------------------------
+
+
+def test_keeping_a_photo_moves_it_out_of_drafts(tmp_path: Path) -> None:
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+
+    photos.keep_photo(tmp_path, photo_id)
+
+    assert (tmp_path / photo_id).read_bytes() == JPEG_BYTES
+    assert not (tmp_path / "drafts" / photo_id).exists()
+    assert photos.photo_available(tmp_path, photo_id)
+
+
+def test_keeping_an_already_kept_photo_does_nothing(tmp_path: Path) -> None:
+    """A second meal may reuse the photo of an earlier one."""
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    photos.keep_photo(tmp_path, photo_id)
+
+    photos.keep_photo(tmp_path, photo_id)
+
+    assert (tmp_path / photo_id).read_bytes() == JPEG_BYTES
+
+
+def test_keeping_a_photo_that_is_gone_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(PhotoStorageError, match="no longer on the server"):
+        photos.keep_photo(tmp_path, SOME_ID)
+
+
+def test_keeping_a_photo_reports_a_failed_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+
+    def cannot_move(src: object, dst: object) -> None:
+        raise OSError("Read-only file system")
+
+    monkeypatch.setattr(os, "replace", cannot_move)
+
+    with pytest.raises(PhotoStorageError):
+        photos.keep_photo(tmp_path, photo_id)
+    # The draft is untouched and can be kept on a later attempt.
+    assert (tmp_path / "drafts" / photo_id).is_file()
+
+
+BAD_IDS = [
+    "../../etc/passwd",
+    "..\\secrets.jpg",
+    "/etc/passwd",
+    "secret.txt",
+    "drafts/0123456789abcdef0123456789abcdef.jpg",
+    "ABCDEF0123456789abcdef0123456789.jpg",  # uppercase is never generated
+    "0123456789abcdef0123456789abcdef.gif",
+    "0123456789abcdef0123456789abcdef.jpg/../x",
+    "0123456789abcdef0123456789abcdef.jpg\n",
+    "",
+]
+
+
+@pytest.mark.parametrize("photo_id", BAD_IDS)
+def test_ids_the_server_did_not_generate_are_never_available(
+    tmp_path: Path, photo_id: str
+) -> None:
     (tmp_path / "secret.txt").write_text("not a photo")
-    assert photos.photo_exists(tmp_path, photo_id) is False
+    assert photos.photo_available(tmp_path, photo_id) is False
 
 
-def test_photo_exists_is_false_for_a_well_formed_id_with_no_file(tmp_path: Path) -> None:
-    assert photos.photo_exists(tmp_path, "0123456789abcdef0123456789abcdef.jpg") is False
+@pytest.mark.parametrize("photo_id", BAD_IDS)
+def test_ids_the_server_did_not_generate_are_never_moved(tmp_path: Path, photo_id: str) -> None:
+    (tmp_path / "secret.txt").write_text("not a photo")
+    with pytest.raises(PhotoStorageError):
+        photos.keep_photo(tmp_path, photo_id)
+    assert (tmp_path / "secret.txt").read_text() == "not a photo"
+
+
+def test_a_well_formed_id_with_no_file_is_not_available(tmp_path: Path) -> None:
+    assert photos.photo_available(tmp_path, SOME_ID) is False
+
+
+# --- cleaning up abandoned drafts ----------------------------------------------------
+
+
+def age(path: Path, hours: float) -> None:
+    """Make a file look as if it was last written the given number of hours ago."""
+    stamp = time.time() - hours * HOUR
+    os.utime(path, (stamp, stamp))
+
+
+def test_only_drafts_older_than_the_limit_are_deleted(tmp_path: Path) -> None:
+    old = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    recent = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    age(tmp_path / "drafts" / old, hours=25)
+    age(tmp_path / "drafts" / recent, hours=23)
+
+    deleted = photos.delete_old_drafts(tmp_path)
+
+    assert deleted == 1
+    assert not (tmp_path / "drafts" / old).exists()
+    assert (tmp_path / "drafts" / recent).is_file()
+
+
+def test_the_age_limit_is_exclusive_at_the_boundary(tmp_path: Path) -> None:
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    draft = tmp_path / "drafts" / photo_id
+    now = draft.stat().st_mtime + 24 * HOUR
+
+    # Exactly 24 hours old: kept. One second older: deleted.
+    assert photos.delete_old_drafts(tmp_path, now=now) == 0
+    assert draft.is_file()
+    assert photos.delete_old_drafts(tmp_path, now=now + 1) == 1
+
+
+def test_a_photo_that_belongs_to_a_meal_is_never_deleted_however_old(tmp_path: Path) -> None:
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    photos.keep_photo(tmp_path, photo_id)
+    age(tmp_path / photo_id, hours=24 * 400)
+
+    assert photos.delete_old_drafts(tmp_path) == 0
+    assert (tmp_path / photo_id).is_file()
+
+
+def test_other_files_in_the_drafts_folder_are_left_alone(tmp_path: Path) -> None:
+    drafts = tmp_path / "drafts"
+    (drafts / "subfolder").mkdir(parents=True)
+    strangers = [drafts / "notes.txt", drafts / "IMG_0001.jpg", drafts / "subfolder" / SOME_ID]
+    for path in strangers:
+        path.write_bytes(JPEG_BYTES)
+        age(path, hours=1000)
+    # A folder whose name looks like a photo id is not a photo.
+    (drafts / "fedcba9876543210fedcba9876543210.png").mkdir()
+
+    assert photos.delete_old_drafts(tmp_path) == 0
+    assert all(path.is_file() for path in strangers)
+
+
+def test_a_symlink_in_the_drafts_folder_is_not_followed(tmp_path: Path) -> None:
+    target = tmp_path / "precious.jpg"
+    target.write_bytes(JPEG_BYTES)
+    age(target, hours=1000)
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / SOME_ID).symlink_to(target)
+
+    assert photos.delete_old_drafts(tmp_path) == 0
+    assert target.is_file()
+
+
+def test_cleaning_up_with_no_drafts_folder_does_nothing(tmp_path: Path) -> None:
+    assert photos.delete_old_drafts(tmp_path / "never-created") == 0
+
+
+def test_a_draft_that_cannot_be_deleted_is_skipped_and_the_rest_continue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stuck = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    fine = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    for photo_id in (stuck, fine):
+        age(tmp_path / "drafts" / photo_id, hours=48)
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, *args: object, **kwargs: object) -> None:
+        if self.name == stuck:
+            raise OSError("Permission denied")
+        real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    assert photos.delete_old_drafts(tmp_path) == 1
+    assert (tmp_path / "drafts" / stuck).is_file()
+    assert not (tmp_path / "drafts" / fine).exists()
+
+
+def test_a_custom_age_limit_is_respected(tmp_path: Path) -> None:
+    photo_id = photos.save_draft_photo(tmp_path, JPEG_BYTES, "image/jpeg")
+    age(tmp_path / "drafts" / photo_id, hours=2)
+    assert photos.delete_old_drafts(tmp_path, max_age=timedelta(hours=3)) == 0
+    assert photos.delete_old_drafts(tmp_path, max_age=timedelta(hours=1)) == 1
 
 
 # --- cost log --------------------------------------------------------------------
@@ -105,7 +270,6 @@ def test_photo_exists_is_false_for_a_well_formed_id_with_no_file(tmp_path: Path)
         ("claude-haiku-5-5", Usage(0, 0), Decimal("0.000000")),
         # Exactly at the long-prompt threshold: still the normal rate.
         ("claude-haiku-5-5", Usage(100_000, 0), Decimal("0.010000")),
-        # One token over: the higher rate applies to the whole call.
         # (100,001 x 0.50 + 1,000 x 2.50) / 1,000,000 = 0.0525005, stored to 6 places.
         ("claude-haiku-5-5", Usage(100_001, 1000), Decimal("0.052500")),
         ("claude-sonnet-5-5", Usage(200_000, 0), Decimal("0.400000")),

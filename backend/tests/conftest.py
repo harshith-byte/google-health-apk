@@ -11,6 +11,7 @@ session.
 
 import os
 import secrets
+import tempfile
 from collections.abc import Iterator
 
 from dotenv import dotenv_values
@@ -31,6 +32,8 @@ TEST_APP_TOKEN = secrets.token_hex(32)
 # Configuration must be in the environment before the app is imported.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_TOKEN"] = TEST_APP_TOKEN
+# Tests must never read or clean a real photo folder.
+os.environ["PHOTO_DIR"] = tempfile.mkdtemp(prefix="health-tracker-test-photos-")
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
