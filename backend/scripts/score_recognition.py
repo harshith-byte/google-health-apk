@@ -151,35 +151,50 @@ def compare_models(
     return summaries, record
 
 
-def _pct(value: float | None, signed: bool = False) -> str:
+def _percent_text(value: float | None, signed: bool = False) -> str:
     if value is None:
         return "-"
     return f"{value:+.0f}%" if signed else f"{value:.0f}%"
 
 
-def _usd(value: Decimal | None, places: int) -> str:
+def _dollar_text(value: Decimal | None, places: int) -> str:
     return "unknown" if value is None else f"${value:.{places}f}"
 
 
 def render_table(summaries: list[ModelSummary]) -> str:
     """A plain-text comparison of the models, one row per figure."""
+    def cells(render: Callable[[ModelSummary], str]) -> list[str]:
+        return [render(summary) for summary in summaries]
+
     rows: list[tuple[str, list[str]]] = [
-        ("Meals scored", [str(s.meals_scored) for s in summaries]),
-        ("Meals failed", [str(s.meals_failed) for s in summaries]),
-        ("Total weight error, median", [_pct(s.median_abs_total_error_pct) for s in summaries]),
-        ("Total weight error, mean", [_pct(s.mean_abs_total_error_pct) for s in summaries]),
-        ("Bias (+ = estimates too much)", [_pct(s.mean_total_error_pct, True) for s in summaries]),
+        ("Meals scored", cells(lambda s: str(s.meals_scored))),
+        ("Meals failed", cells(lambda s: str(s.meals_failed))),
+        (
+            "Total weight error, median",
+            cells(lambda s: _percent_text(s.median_abs_total_error_pct)),
+        ),
+        (
+            "Total weight error, mean",
+            cells(lambda s: _percent_text(s.mean_abs_total_error_pct)),
+        ),
+        (
+            "Bias (+ = estimates too much)",
+            cells(lambda s: _percent_text(s.mean_total_error_pct, signed=True)),
+        ),
         (
             f"Meals within {CLOSE_ENOUGH_PCT:.0f}% of weighed total",
-            [_pct(s.share_within_close_pct) for s in summaries],
+            cells(lambda s: _percent_text(s.share_within_close_pct)),
         ),
-        ("Item weight error, median", [_pct(s.median_abs_item_error_pct) for s in summaries]),
-        ("Items matched", [str(s.items_matched) for s in summaries]),
-        ("Items missed", [str(s.items_missed) for s in summaries]),
-        ("Items reported but not weighed", [str(s.items_extra) for s in summaries]),
-        ("Tokens in / out", [f"{s.input_tokens} / {s.output_tokens}" for s in summaries]),
-        ("Cost of this run", [_usd(s.cost_usd, 4) for s in summaries]),
-        ("Cost per meal", [_usd(s.cost_per_meal_usd, 5) for s in summaries]),
+        (
+            "Item weight error, median",
+            cells(lambda s: _percent_text(s.median_abs_item_error_pct)),
+        ),
+        ("Items matched", cells(lambda s: str(s.items_matched))),
+        ("Items missed", cells(lambda s: str(s.items_missed))),
+        ("Items reported but not weighed", cells(lambda s: str(s.items_extra))),
+        ("Tokens in / out", cells(lambda s: f"{s.input_tokens} / {s.output_tokens}")),
+        ("Cost of this run", cells(lambda s: _dollar_text(s.cost_usd, 4))),
+        ("Cost per meal", cells(lambda s: _dollar_text(s.cost_per_meal_usd, 5))),
     ]
     header = ("", [s.model for s in summaries])
     label_width = max(len(label) for label, _ in rows)
