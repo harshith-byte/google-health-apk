@@ -98,7 +98,7 @@ class ClaudeClient:
         if response.status_code >= 400:
             raise UpstreamError(self._describe_error(response.status_code, body))
 
-        usage = self._usage(body)
+        usage = self._parse_usage(body)
         if body.get("stop_reason") == "max_tokens":
             raise ClaudeResponseError("The Claude API answer was cut off at max_tokens", usage)
 
@@ -127,7 +127,7 @@ class ClaudeClient:
         return f"The Claude API returned HTTP {status_code}{detail}"
 
     @staticmethod
-    def _usage(body: dict) -> Usage:
+    def _parse_usage(body: dict) -> Usage:
         usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
 
         def count(key: str) -> int:

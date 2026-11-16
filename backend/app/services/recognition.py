@@ -137,7 +137,7 @@ class DraftItem:
     alternatives: list[FoodItem]
 
     @property
-    def low_confidence(self) -> bool:
+    def needs_review(self) -> bool:
         """True when the app should highlight this item for the user to check."""
         return self.confidence == "low" or self.match is None
 
@@ -193,7 +193,7 @@ def extract_items(
     return parse_items(result.data, result.usage), result.usage
 
 
-def _match(
+def _find_candidate_foods(
     session: Session, usda: UsdaClient | None, item: RecognisedItem
 ) -> tuple[list[FoodItem], bool]:
     """Find candidate foods for an item, trying its search terms in order."""
@@ -241,7 +241,7 @@ def recognise(
     draft_items: list[DraftItem] = []
     remote_ok = True
     for item in items:
-        candidates, item_remote_ok = _match(session, usda, item)
+        candidates, item_remote_ok = _find_candidate_foods(session, usda, item)
         remote_ok = remote_ok and item_remote_ok
         draft_items.append(
             DraftItem(

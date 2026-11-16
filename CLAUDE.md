@@ -116,7 +116,7 @@ Return JSON with explicit Pydantic response models.
 
 **Food recogniser:** one model call. Structured output comes from forcing a
 single tool call (`report_food_items`); the prompt and tool schema are in
-`app/services/recognition.py`. Items are flagged `low_confidence` when the model
+`app/services/recognition.py`. Items are flagged `needs_review` when the model
 was unsure or no food matched, so the app can highlight them. Model output is
 validated item by item, and any nutrition numbers the model sends are dropped.
 

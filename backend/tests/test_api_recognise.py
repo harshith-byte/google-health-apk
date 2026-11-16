@@ -154,7 +154,7 @@ def test_text_recognition_returns_a_matched_draft_and_saves_no_meal(
     assert eggs["name"] == "boiled eggs"
     assert eggs["estimated_grams"] == 100
     assert eggs["confidence"] == "high"
-    assert eggs["low_confidence"] is False
+    assert eggs["needs_review"] is False
     assert eggs["match"]["name"] == "Egg, whole, cooked, hard-boiled"
     assert eggs["match"]["kcal_100g"] == 155.0
     assert [food["name"] for food in eggs["alternatives"]] == ["Egg, poached"]
@@ -277,7 +277,7 @@ def test_calories_sent_by_the_model_are_dropped(
         "name",
         "estimated_grams",
         "confidence",
-        "low_confidence",
+        "needs_review",
         "match",
         "alternatives",
     }
@@ -313,7 +313,7 @@ def test_an_item_with_no_match_is_returned_and_flagged(
     assert item["match"] is None
     assert item["alternatives"] == []
     # High model confidence, but with no food to price it the user must act.
-    assert item["low_confidence"] is True
+    assert item["needs_review"] is True
     # The search terms, then the item's own name, were tried.
     assert [b["query"] for b in usda.bodies()] == ["stew", "mystery stew"]
 
@@ -325,7 +325,7 @@ def test_low_model_confidence_is_flagged_even_with_a_match(
     fake_usda(usda_by_query({"egg, boiled": [usda_food()]}))
     body = client.post("/meals/recognize", data={"text": "egg?"}, headers=auth_headers).json()
     assert body["items"][0]["match"] is not None
-    assert body["items"][0]["low_confidence"] is True
+    assert body["items"][0]["needs_review"] is True
 
 
 def test_your_own_cached_foods_are_matched_first(

@@ -119,7 +119,7 @@ class DraftItemOut(BaseModel):
     confidence: str
     # True when the app should highlight the item: the model was unsure, or no
     # matching food was found.
-    low_confidence: bool
+    needs_review: bool
     # Best match in the food database, or null when the user must search or add
     # a custom food. Calories and macros come from this, never from the model.
     match: FoodOut | None
@@ -144,7 +144,7 @@ class RecogniseOut(BaseModel):
                     name=item.name,
                     estimated_grams=item.estimated_grams,
                     confidence=item.confidence,
-                    low_confidence=item.low_confidence,
+                    needs_review=item.needs_review,
                     match=FoodOut.model_validate(item.match) if item.match else None,
                     alternatives=[FoodOut.model_validate(food) for food in item.alternatives],
                 )

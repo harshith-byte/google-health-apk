@@ -48,7 +48,7 @@ from app.services.recognition import MAX_TEXT_LENGTH, ImageInput
 router = APIRouter(tags=["meals"])
 
 
-def _unknown_food(exc: UnknownFoodError) -> HTTPException:
+def _unknown_food_error(exc: UnknownFoodError) -> HTTPException:
     return HTTPException(
         status_code=422,
         detail=f"Unknown food_item_id: {', '.join(str(i) for i in exc.missing_ids)}",
@@ -154,7 +154,7 @@ def create_meal(
             ],
         )
     except UnknownFoodError as exc:
-        raise _unknown_food(exc) from exc
+        raise _unknown_food_error(exc) from exc
     return MealOut.from_meal(meal)
 
 
@@ -210,7 +210,7 @@ def create_favourite(payload: FavouriteIn, session: Session = Depends(get_sessio
             items=[ItemRequest(**item.model_dump()) for item in payload.items],
         )
     except UnknownFoodError as exc:
-        raise _unknown_food(exc) from exc
+        raise _unknown_food_error(exc) from exc
     return _favourite_out(view)
 
 
