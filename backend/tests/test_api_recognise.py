@@ -1,6 +1,7 @@
 """POST /meals/recognize, with the Claude API and USDA faked."""
 
 import json
+import tempfile
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
@@ -597,6 +598,27 @@ def test_an_oversized_photo_is_rejected_before_any_model_call(
 
     assert response.status_code == 422
     assert "5 MB" in response.json()["detail"]
+    assert claude.requests == []
+
+
+def test_an_upload_that_cannot_be_read_is_reported_before_any_model_call(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    photo_dir: Path,
+    fake_claude,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claude = fake_claude(claude_says(recognised()))
+
+    def broken_read(self: object, *args: object) -> bytes:
+        raise OSError("Input/output error")
+
+    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "read", broken_read)
+
+    response = client.post("/meals/recognize", files=jpeg_upload(), headers=auth_headers)
+
+    assert response.status_code == 400
+    assert "could not be read" in response.json()["detail"]
     assert claude.requests == []
 
 

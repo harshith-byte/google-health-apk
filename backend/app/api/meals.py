@@ -94,7 +94,13 @@ def recognise_meal(
     if photo is not None:
         # Read one byte past the limit so an oversized upload is detected
         # without loading all of it.
-        data = photo.file.read(MAX_PHOTO_BYTES + 1)
+        try:
+            data = photo.file.read(MAX_PHOTO_BYTES + 1)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The photo upload could not be read. Try again.",
+            ) from exc
         try:
             image = ImageInput(media_type=validate_photo(data), data=data)
         except InvalidPhotoError as exc:
