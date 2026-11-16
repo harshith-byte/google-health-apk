@@ -98,10 +98,20 @@ def create_meal(
     input_method: str,
     note: str | None,
     items: list[ItemRequest],
+    photo_id: str | None = None,
 ) -> Meal:
-    """Save a meal. Nutrition values are copied in from food_item at this moment."""
+    """Save a meal. Nutrition values are copied in from food_item at this moment.
+
+    photo_id must already have been checked to name a stored photo.
+    """
     foods = _load_foods(session, {item.food_item_id for item in items})
-    meal = Meal(eaten_at=eaten_at, meal_type=meal_type, input_method=input_method, note=note)
+    meal = Meal(
+        eaten_at=eaten_at,
+        meal_type=meal_type,
+        input_method=input_method,
+        note=note,
+        photo_path=photo_id,
+    )
     for item in items:
         food = foods[item.food_item_id]
         nutrition = nutrition_for(food, item.grams)

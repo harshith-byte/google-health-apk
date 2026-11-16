@@ -5,6 +5,9 @@ from datetime import date, datetime
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from app.models import InputMethod, Meal, MealType
+from app.schemas.foods import FoodOut
+from app.services.photos import PHOTO_ID_PATTERN
+from app.services.recognition import Draft
 
 MAX_GRAMS = 5000
 MAX_ITEMS = 50
@@ -44,6 +47,8 @@ class MealIn(BaseModel):
     meal_type: MealType
     input_method: InputMethod
     note: str | None = Field(default=None, max_length=1000)
+    # The photo_id returned by POST /meals/recognize, when the meal came from a photo.
+    photo_id: str | None = Field(default=None, pattern=PHOTO_ID_PATTERN)
     items: list[MealItemIn] = Field(min_length=1, max_length=MAX_ITEMS)
 
 
@@ -66,6 +71,7 @@ class MealOut(BaseModel):
     meal_type: str
     input_method: str
     note: str | None
+    photo_id: str | None
     items: list[MealItemOut]
     totals: Totals
 
@@ -77,6 +83,7 @@ class MealOut(BaseModel):
             meal_type=meal.meal_type,
             input_method=meal.input_method,
             note=meal.note,
+            photo_id=meal.photo_path,
             items=[
                 MealItemOut(
                     id=item.id,
@@ -100,6 +107,51 @@ class MealsForDayOut(BaseModel):
     date: date
     meals: list[MealOut]
     totals: Totals
+
+
+# --- recognition -------------------------------------------------------------
+
+
+class DraftItemOut(BaseModel):
+    name: str
+    # The model's estimate. Show it with a "~" and let the user correct it.
+    estimated_grams: float
+    confidence: str
+    # True when the app should highlight the item: the model was unsure, or no
+    # matching food was found.
+    low_confidence: bool
+    # Best match in the food database, or null when the user must search or add
+    # a custom food. Calories and macros come from this, never from the model.
+    match: FoodOut | None
+    alternatives: list[FoodOut]
+
+
+class RecogniseOut(BaseModel):
+    """A draft for the Confirm screen. Nothing has been saved as a meal."""
+
+    # Pass this back as photo_id in POST /meals. Null for text-only recognition.
+    photo_id: str | None
+    items: list[DraftItemOut]
+    # False when the online food database could not be searched.
+    remote_ok: bool
+
+    @classmethod
+    def from_draft(cls, draft: Draft, photo_id: str | None) -> "RecogniseOut":
+        return cls(
+            photo_id=photo_id,
+            items=[
+                DraftItemOut(
+                    name=item.name,
+                    estimated_grams=item.estimated_grams,
+                    confidence=item.confidence,
+                    low_confidence=item.low_confidence,
+                    match=FoodOut.model_validate(item.match) if item.match else None,
+                    alternatives=[FoodOut.model_validate(food) for food in item.alternatives],
+                )
+                for item in draft.items
+            ],
+            remote_ok=draft.remote_ok,
+        )
 
 
 # --- favourites --------------------------------------------------------------

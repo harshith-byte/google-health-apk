@@ -33,4 +33,5 @@ class LlmCall(CreatedAtMixin, Base):
     model: Mapped[str] = mapped_column(String(64))
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 6))
+    # Null when the model's price is not known, so unknown is never recorded as free.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))

@@ -33,6 +33,8 @@ services:
     environment:
       # Inside Compose the database host is the db service, not localhost.
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # Photos go to the named volume, which survives container rebuilds.
+      PHOTO_DIR: /data/photos
     depends_on:
       db:
         condition: service_healthy

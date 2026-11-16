@@ -2,9 +2,23 @@
 
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_claude_client, get_usda_client
+from app.clients.base import UpstreamError
+from app.clients.claude import ClaudeClient
+from app.clients.usda import UsdaClient
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.schemas.meals import (
@@ -15,10 +29,21 @@ from app.schemas.meals import (
     MealIn,
     MealOut,
     MealsForDayOut,
+    RecogniseOut,
     Totals,
 )
 from app.services import meals as meal_service
+from app.services import recognition as recognition_service
 from app.services.meals import FavouriteView, ItemRequest, UnknownFoodError
+from app.services.photos import (
+    MAX_PHOTO_BYTES,
+    InvalidPhotoError,
+    PhotoStorageError,
+    photo_exists,
+    save_photo,
+    validate_photo,
+)
+from app.services.recognition import MAX_TEXT_LENGTH, ImageInput
 
 router = APIRouter(tags=["meals"])
 
@@ -39,12 +64,72 @@ def _favourite_out(view: FavouriteView) -> FavouriteOut:
     )
 
 
+# --- recognition -------------------------------------------------------------
+
+
+@router.post("/meals/recognize", response_model=RecogniseOut)
+def recognise_meal(
+    photo: UploadFile | None = File(default=None, description="JPEG, PNG or WebP, at most 5 MB"),
+    text: str | None = Form(default=None, max_length=MAX_TEXT_LENGTH),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    claude: ClaudeClient | None = Depends(get_claude_client),
+    usda: UsdaClient | None = Depends(get_usda_client),
+) -> RecogniseOut:
+    """Turn a photo and/or a description into a draft list of items.
+
+    Saves no meal. The app shows the draft on the Confirm screen and then calls
+    POST /meals with the corrected items.
+    """
+    text = (text or "").strip() or None
+    if photo is None and text is None:
+        raise HTTPException(status_code=422, detail="Send a photo, a text description, or both")
+    if claude is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Recognition is not configured: set ANTHROPIC_API_KEY on the server",
+        )
+
+    image: ImageInput | None = None
+    if photo is not None:
+        # Read one byte past the limit so an oversized upload is detected
+        # without loading all of it.
+        data = photo.file.read(MAX_PHOTO_BYTES + 1)
+        try:
+            image = ImageInput(media_type=validate_photo(data), data=data)
+        except InvalidPhotoError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        draft = recognition_service.recognise(
+            session, claude, usda, settings.recogniser_model, image=image, text=text
+        )
+    except UpstreamError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    photo_id: str | None = None
+    if image is not None:
+        try:
+            photo_id = save_photo(settings.photo_dir, image.data, image.media_type)
+        except PhotoStorageError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+            ) from exc
+    return RecogniseOut.from_draft(draft, photo_id)
+
+
 # --- meals -------------------------------------------------------------------
 
 
 @router.post("/meals", response_model=MealOut, status_code=status.HTTP_201_CREATED)
-def create_meal(payload: MealIn, session: Session = Depends(get_session)) -> MealOut:
+def create_meal(
+    payload: MealIn,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> MealOut:
     """Save a confirmed meal. Calories and macros are computed from the food database."""
+    if payload.photo_id is not None and not photo_exists(settings.photo_dir, payload.photo_id):
+        raise HTTPException(status_code=422, detail="Unknown photo_id")
     try:
         meal = meal_service.create_meal(
             session,
@@ -52,7 +137,15 @@ def create_meal(payload: MealIn, session: Session = Depends(get_session)) -> Mea
             meal_type=payload.meal_type,
             input_method=payload.input_method,
             note=payload.note,
-            items=[ItemRequest(**item.model_dump()) for item in payload.items],
+            photo_id=payload.photo_id,
+            items=[
+                ItemRequest(
+                    food_item_id=item.food_item_id,
+                    grams=item.grams,
+                    ai_estimated_grams=item.ai_estimated_grams,
+                )
+                for item in payload.items
+            ],
         )
     except UnknownFoodError as exc:
         raise _unknown_food(exc) from exc

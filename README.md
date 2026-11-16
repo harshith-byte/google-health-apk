@@ -69,6 +69,19 @@ This starts the database and the API on http://127.0.0.1:8000 and applies
 migrations on start. On the server, add `--profile prod` to also start Caddy,
 which serves HTTPS for the `DOMAIN` in `.env`.
 
+## Photo and text recognition
+
+Needs `ANTHROPIC_API_KEY` in `.env`. Each call costs a fraction of a cent and is
+recorded in the `llm_call` table.
+
+```
+curl -H "Authorization: Bearer <APP_TOKEN>" -F "text=2 eggs and toast" http://127.0.0.1:8000/meals/recognize
+curl -H "Authorization: Bearer <APP_TOKEN>" -F "photo=@meal.jpg" http://127.0.0.1:8000/meals/recognize
+```
+
+The answer is a draft: item names, estimated grams and the matched food. Nothing
+is saved until you send the corrected items to `POST /meals`.
+
 ## Calling the API
 
 Every endpoint except `/health` needs the token from `.env`:

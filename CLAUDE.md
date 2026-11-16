@@ -15,8 +15,15 @@ this file and the spec disagree, stop and ask.
   Docker Compose, food lookup (`/foods/barcode/{code}`, `/foods/search`,
   `POST /foods` for custom foods), meals (`POST /meals`, `GET /meals?date=`,
   `DELETE /meals/{id}`) and favourites (`GET`, `POST`, `DELETE /favourites`).
-- Left in M1: the food recogniser (`POST /meals/recognize`, with photo upload
-  and `llm_call` logging) and the script that scores it against weighed meals.
+- Done: the food recogniser (`POST /meals/recognize`, photo and/or text, with
+  photo storage and `llm_call` logging).
+- Left in M1: the script that scores the recogniser against weighed meals.
+- Not yet verified against the live Claude API: a real recognition call. The
+  URL, headers and error handling were checked against the live API with a
+  dummy key (it answered 401); the request body and the quality of the answers
+  were not.
+- Known gap: a photo that was recognised but never saved as a meal stays on
+  disk. Add a cleanup job in M3 with the other scheduled jobs.
 - Not yet verified against the live services: the Open Food Facts and USDA
   clients are tested with canned responses only. On first real use, save a
   response as a fixture and confirm the field mapping, USDA first.
@@ -107,8 +114,11 @@ Return JSON with explicit Pydantic response models.
 
 ## AI behaviour rules
 
-**Food recogniser:** one model call with structured JSON output. Low-confidence
-items are flagged so the app can highlight them.
+**Food recogniser:** one model call. Structured output comes from forcing a
+single tool call (`report_food_items`); the prompt and tool schema are in
+`app/services/recognition.py`. Items are flagged `low_confidence` when the model
+was unsure or no food matched, so the app can highlight them. Model output is
+validated item by item, and any nutrition numbers the model sends are dropped.
 
 **Insight engine:** fixed checks in code, written to `insight` with the numbers
 behind each finding. A comparison is reported only when each side has at least

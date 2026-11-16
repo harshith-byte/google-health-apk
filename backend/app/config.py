@@ -1,6 +1,7 @@
 """Application settings, read from environment variables or a .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator
@@ -29,9 +30,15 @@ class Settings(BaseSettings):
     # Open Food Facts asks every app to identify itself: name/version (contact).
     off_user_agent: str = "HealthTracker/0.1"
 
+    # Key for the Claude API. Without it, photo and text recognition is switched off.
+    anthropic_api_key: str | None = None
     # Model names are configuration, never hard-coded (see CLAUDE.md).
     recogniser_model: str = "claude-haiku-5-5"
     review_model: str = "claude-sonnet-5-5"
+
+    # Where uploaded food photos are kept. Personal data: never inside the repo's
+    # tracked files.
+    photo_dir: Path = Path("data/photos")
 
     @field_validator("local_timezone")
     @classmethod
@@ -42,10 +49,16 @@ class Settings(BaseSettings):
             raise ValueError(f"Unknown time zone: {value!r}") from exc
         return value
 
-    @field_validator("usda_api_key")
+    @field_validator("usda_api_key", "anthropic_api_key")
     @classmethod
-    def _blank_key_means_no_key(cls, value: str | None) -> str | None:
-        return value.strip() or None if value else None
+    def _blank_or_placeholder_means_no_key(cls, value: str | None) -> str | None:
+        """Treat an empty value, or an unfilled <placeholder> from .env.example, as no key."""
+        if value is None:
+            return None
+        value = value.strip()
+        if not value or (value.startswith("<") and value.endswith(">")):
+            return None
+        return value
 
     @property
     def tz(self) -> ZoneInfo:
