@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clients.base import FoodData, UpstreamError
@@ -41,8 +42,17 @@ def _cache(session: Session, data: FoodData) -> FoodItem:
         fat_100g=data.fat_100g,
         default_serving_g=data.default_serving_g,
     )
-    session.add(item)
-    session.flush()
+    try:
+        # A savepoint, so a failed insert does not undo the rest of the request.
+        with session.begin_nested():
+            session.add(item)
+    except IntegrityError:
+        # Another request cached the same food between the check and the insert
+        # (for example a double-tapped barcode scan). Use that row.
+        existing = _find_cached(session, data.source, data.source_ref)
+        if existing is None:
+            raise
+        return existing
     return item
 
 
