@@ -41,15 +41,15 @@ def pretend_the_first_cache_check_misses(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_caching_a_new_food_stores_it(session: Session) -> None:
-    item = food_service._cache(session, NUTELLA)
+    item = food_service._get_or_cache_food(session, NUTELLA)
     assert item.id is not None
     assert item.name == "Nutella"
     assert count_foods(session) == 1
 
 
 def test_caching_the_same_food_twice_returns_the_same_row(session: Session) -> None:
-    first = food_service._cache(session, NUTELLA)
-    second = food_service._cache(session, NUTELLA)
+    first = food_service._get_or_cache_food(session, NUTELLA)
+    second = food_service._get_or_cache_food(session, NUTELLA)
     assert second.id == first.id
     assert count_foods(session) == 1
 
@@ -57,10 +57,10 @@ def test_caching_the_same_food_twice_returns_the_same_row(session: Session) -> N
 def test_a_food_cached_by_a_concurrent_request_is_reused(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    existing = food_service._cache(session, NUTELLA)
+    existing = food_service._get_or_cache_food(session, NUTELLA)
     pretend_the_first_cache_check_misses(monkeypatch)
 
-    item = food_service._cache(session, NUTELLA)
+    item = food_service._get_or_cache_food(session, NUTELLA)
 
     assert item.id == existing.id
     assert count_foods(session) == 1
@@ -70,7 +70,7 @@ def test_a_failed_duplicate_insert_does_not_undo_earlier_work(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The savepoint must protect whatever the request did before the clash."""
-    food_service._cache(session, NUTELLA)
+    food_service._get_or_cache_food(session, NUTELLA)
     earlier = food_service.create_custom(
         session,
         name="Saved before the clash",
@@ -83,7 +83,7 @@ def test_a_failed_duplicate_insert_does_not_undo_earlier_work(
     )
     pretend_the_first_cache_check_misses(monkeypatch)
 
-    food_service._cache(session, NUTELLA)
+    food_service._get_or_cache_food(session, NUTELLA)
 
     session.expire_all()
     assert session.get(FoodItem, earlier.id) is not None
@@ -103,5 +103,5 @@ def test_an_insert_failure_that_is_not_a_duplicate_is_raised(session: Session) -
         fat_100g=1,
     )
     with pytest.raises(IntegrityError):
-        food_service._cache(session, invalid)
+        food_service._get_or_cache_food(session, invalid)
     assert count_foods(session) == 0

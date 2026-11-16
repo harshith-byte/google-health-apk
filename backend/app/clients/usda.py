@@ -58,7 +58,7 @@ class UsdaClient:
 
         results = []
         for food in foods:
-            parsed = self._parse(food) if isinstance(food, dict) else None
+            parsed = self._parse_food(food) if isinstance(food, dict) else None
             if parsed is not None:
                 results.append(parsed)
         return results[:limit]
@@ -81,7 +81,7 @@ class UsdaClient:
         return by_id
 
     @classmethod
-    def _parse(cls, food: dict) -> FoodData | None:
+    def _parse_food(cls, food: dict) -> FoodData | None:
         fdc_id = food.get("fdcId")
         name = str(food.get("description") or "").strip()
         if fdc_id is None or not name:

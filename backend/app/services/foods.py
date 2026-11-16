@@ -26,7 +26,7 @@ def _find_cached(session: Session, source: str, source_ref: str) -> FoodItem | N
     )
 
 
-def _cache(session: Session, data: FoodData) -> FoodItem:
+def _get_or_cache_food(session: Session, data: FoodData) -> FoodItem:
     """Return the cached row for an upstream food, creating it if needed."""
     existing = _find_cached(session, data.source, data.source_ref)
     if existing is not None:
@@ -62,7 +62,7 @@ def get_by_barcode(session: Session, off: OpenFoodFactsClient, barcode: str) -> 
     if cached is not None:
         return cached
     data = off.get_product(barcode)
-    return _cache(session, data) if data is not None else None
+    return _get_or_cache_food(session, data) if data is not None else None
 
 
 def search(session: Session, usda: UsdaClient | None, query: str, limit: int = 15) -> SearchResult:
@@ -84,7 +84,7 @@ def search(session: Session, usda: UsdaClient | None, query: str, limit: int = 1
     remote: list[FoodItem] = []
     if usda is not None:
         try:
-            remote = [_cache(session, data) for data in usda.search(query, limit=limit)]
+            remote = [_get_or_cache_food(session, data) for data in usda.search(query, limit=limit)]
         except UpstreamError:
             remote_ok = False
 

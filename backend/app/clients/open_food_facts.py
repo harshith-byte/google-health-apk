@@ -47,10 +47,10 @@ class OpenFoodFactsClient:
         if body.get("status") not in (1, "1") or not isinstance(product, dict):
             return None
 
-        return self._parse(barcode, product)
+        return self._parse_product(barcode, product)
 
     @staticmethod
-    def _parse(barcode: str, product: dict) -> FoodData:
+    def _parse_product(barcode: str, product: dict) -> FoodData:
         name = str(product.get("product_name") or "").strip() or f"Product {barcode}"
         nutriments = product.get("nutriments")
         if not isinstance(nutriments, dict):
