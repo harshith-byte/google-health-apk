@@ -12,7 +12,11 @@ this file and the spec disagree, stop and ask.
 
 - Current milestone: **M1 Backend core**.
 - Done: backend skeleton, bearer auth, all 11 tables with the first migration,
-  Docker Compose.
+  Docker Compose, food lookup (`/foods/barcode/{code}`, `/foods/search`,
+  `POST /foods` for custom foods).
+- Not yet verified against the live services: the Open Food Facts and USDA
+  clients are tested with canned responses only. On first real use, save a
+  response as a fixture and confirm the field mapping, USDA first.
 - Update this section when a step or milestone is finished.
 
 ## Repo layout
