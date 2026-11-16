@@ -13,7 +13,10 @@ this file and the spec disagree, stop and ask.
 - Current milestone: **M1 Backend core**.
 - Done: backend skeleton, bearer auth, all 11 tables with the first migration,
   Docker Compose, food lookup (`/foods/barcode/{code}`, `/foods/search`,
-  `POST /foods` for custom foods).
+  `POST /foods` for custom foods), meals (`POST /meals`, `GET /meals?date=`,
+  `DELETE /meals/{id}`) and favourites (`GET`, `POST`, `DELETE /favourites`).
+- Left in M1: the food recogniser (`POST /meals/recognize`, with photo upload
+  and `llm_call` logging) and the script that scores it against weighed meals.
 - Not yet verified against the live services: the Open Food Facts and USDA
   clients are tested with canned responses only. On first real use, save a
   response as a fixture and confirm the field mapping, USDA first.
@@ -66,7 +69,9 @@ deploy/         docker-compose.yml, Caddyfile, backup script
    arithmetic.
 6. The app, the insight engine and the agent read `daily_summary`, not raw
    datapoints.
-7. Every Claude API call is logged to `llm_call` with purpose, model, token
+7. A meal belongs to the calendar day of `eaten_at` in `LOCAL_TIMEZONE`, not
+   the UTC day. Timestamps sent to the API must carry a UTC offset.
+8. Every Claude API call is logged to `llm_call` with purpose, model, token
    counts and cost.
 
 ## Data model
