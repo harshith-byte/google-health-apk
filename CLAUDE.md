@@ -17,7 +17,12 @@ this file and the spec disagree, stop and ask.
   `DELETE /meals/{id}`) and favourites (`GET`, `POST`, `DELETE /favourites`).
 - Done: the food recogniser (`POST /meals/recognize`, photo and/or text, with
   photo storage and `llm_call` logging).
-- Left in M1: the script that scores the recogniser against weighed meals.
+- Done: the accuracy script (`python -m scripts.score_recognition
+  eval/truth.csv`), which scores the recogniser against weighed meals. See
+  `backend/eval/README.md`.
+- **M1 is code-complete.** Before M2: build the Docker image once, make one
+  real recognition call, and run the accuracy test on about 30 weighed meals to
+  choose `RECOGNISER_MODEL`.
 - Not yet verified against the live Claude API: a real recognition call. The
   URL, headers and error handling were checked against the live API with a
   dummy key (it answered 401); the request body and the quality of the answers
@@ -41,6 +46,8 @@ backend/        FastAPI app, jobs, AI layer, tests
     models/     SQLAlchemy models
     jobs/       scheduled jobs (sync, daily summary, weekly review)
   migrations/   Alembic
+  scripts/      command-line tools (recognition accuracy test)
+  eval/         your weighed meals and photos for that test (git-ignored)
   tests/
 android/        Kotlin app (Jetpack Compose, Material 3)
 docs/           mvp-spec.md and notes

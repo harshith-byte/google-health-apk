@@ -1,0 +1,7 @@
+meal_id,photo,description,item,grams
+breakfast-01,photos/breakfast-01.jpg,oats with milk and a banana,oat flakes,60
+breakfast-01,,,milk,200
+breakfast-01,,,banana,110
+lunch-01,photos/lunch-01.jpg,dal with rice,dal,250
+lunch-01,,,white rice,180
+snack-01,,2 boiled eggs,boiled egg,100

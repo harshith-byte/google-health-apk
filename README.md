@@ -82,6 +82,16 @@ curl -H "Authorization: Bearer <APP_TOKEN>" -F "photo=@meal.jpg" http://127.0.0.
 The answer is a draft: item names, estimated grams and the matched food. Nothing
 is saved until you send the corrected items to `POST /meals`.
 
+## Choosing the recognition model
+
+Before building the app, weigh about 30 real meals and compare the models
+against them. Instructions are in `backend/eval/README.md`. In short:
+
+```
+cd backend
+python -m scripts.score_recognition eval/truth.csv
+```
+
 ## Calling the API
 
 Every endpoint except `/health` needs the token from `.env`:

@@ -38,3 +38,8 @@ Thumbs.db
 
 # Local tool state
 .cto-toolkit/
+
+# Recognition accuracy test: your meal photos, weights and results stay local
+backend/eval/*
+!backend/eval/README.md
+!backend/eval/truth.example.csv
