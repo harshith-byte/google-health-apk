@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: lets the app reach a backend on your own network over
+         plain http (for example http://192.168.1.20:8000). Release builds need https. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

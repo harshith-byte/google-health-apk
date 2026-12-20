@@ -4,8 +4,11 @@
 !.env.example
 
 # Personal data: never commit
-photos/
-data/
+/photos/
+/data/
+/backend/photos/
+/backend/data/
+/deploy/data/
 *.dump
 *.sql.gz
 backups/

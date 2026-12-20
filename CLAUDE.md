@@ -10,7 +10,7 @@ this file and the spec disagree, stop and ask.
 
 ## Status
 
-- Current milestone: **M1 Backend core**.
+- Current milestone: **M2 Android app** (M1 backend core is code-complete).
 - Done: backend skeleton, bearer auth, all 11 tables with the first migration,
   Docker Compose, food lookup (`/foods/barcode/{code}`, `/foods/search`,
   `POST /foods` for custom foods), meals (`POST /meals`, `GET /meals?date=`,
@@ -32,6 +32,12 @@ this file and the spec disagree, stop and ask.
 - Not yet verified against the live services: the Open Food Facts and USDA
   clients are tested with canned responses only. On first real use, save a
   response as a fixture and confirm the field mapping, USDA first.
+- M2 step 1 written, **not yet compiled** (no Android SDK in the authoring
+  sandbox): Gradle project, API client, Settings screen, Today screen. See
+  `android/README.md`. First job on a machine with Android Studio: sync, fix any
+  compile errors, run the unit tests.
+- Backend gap found in M2: there is no goals endpoint yet (the `goal` table exists),
+  so the Today screen cannot show progress against a goal. Add `GET/PUT /goals`.
 - Update this section when a step or milestone is finished.
 
 ## Repo layout
